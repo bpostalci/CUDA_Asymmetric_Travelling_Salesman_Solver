@@ -19,8 +19,8 @@ A C++/CUDA project that generates random weighted directed graphs (adjacency mat
 ```bash
 cmake -S . -B build
 cmake --build build --config Release
-./build/atsp_solver        # defaults to 5 nodes
-./build/atsp_solver 18     # pass any node count from 1 to 23
+./build/atsp_solver        # defaults to 20 nodes
+./build/atsp_solver 15     # pass any node count from 1 to 23
 ```
 
 To target a specific GPU compute capability (e.g. `sm_86` for RTX 3070 Ti):

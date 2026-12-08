@@ -7,7 +7,7 @@
 using namespace std;
 using namespace atspSolver;
 
-constexpr int DefaultNumberOfNodes = 5;
+constexpr int DefaultNumberOfNodes = 20;
 
 int main(int argc, char* argv[])
 {
