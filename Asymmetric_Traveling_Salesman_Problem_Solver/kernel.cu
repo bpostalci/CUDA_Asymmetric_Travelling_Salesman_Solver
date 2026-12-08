@@ -25,28 +25,16 @@ int main(int argc, char* argv[])
 	cout << "CUDA Asymmetric Traveling Salesman Problem Solver with random weighted " << numberOfNodes << " Nodes" << endl;
 	cout << "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~" << endl;
 
-	Graph g1(numberOfNodes);
-	Graph g2 = g1;
+	Graph graph(numberOfNodes);
 
 	if (numberOfNodes <= 8)
 	{
 		cout << endl;
-		cout << "=== g1 adjacency matrix === " << endl;
-		g1.display();
-		cout << endl;
-		cout << "=== g2 adjacency matrix === " << endl;
-		g2.display();
+		cout << "=== Adjacency matrix ===" << endl;
+		graph.display();
 	}
 
-	cout << endl;
-	Graph g3 = g1 + g2;
-	if (numberOfNodes <= 8)
-	{
-		cout << "=== g3 adjacency matrix = (g1 + g2) === " << endl;
-		g3.display();
-	}
-
-	fullCycle optimalPath = findOptimalPath(g3);
+	fullCycle optimalPath = findOptimalPath(graph);
 	cout << endl;
 	cout << "=== Optimal Path Found (GPU Held-Karp) ===" << endl;
 	optimalPath.display();

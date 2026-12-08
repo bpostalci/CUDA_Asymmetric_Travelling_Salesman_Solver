@@ -53,55 +53,6 @@ namespace atspSolver
 		return adjacencyMatrix_[static_cast<std::size_t>(index)];
 	}
 
-	Graph Graph::operator+(const Graph& graph) const
-	{
-		if (numberOfNodes_ != graph.numberOfNodes_)
-		{
-			throw std::invalid_argument("Cannot add graphs with different node counts.");
-		}
-
-		const int totalElements = numberOfNodes_ * numberOfNodes_;
-		const std::size_t totalBytes = sizeof(double) * static_cast<std::size_t>(totalElements);
-
-		double* devAdjacencyMatrix1 = nullptr;
-		double* devAdjacencyMatrix2 = nullptr;
-		double* devAdjacencyMatrixDst = nullptr;
-
-		CUDA_ERR_CHECK(cudaMalloc(reinterpret_cast<void**>(&devAdjacencyMatrix1), totalBytes));
-		CUDA_ERR_CHECK(cudaMalloc(reinterpret_cast<void**>(&devAdjacencyMatrix2), totalBytes));
-		CUDA_ERR_CHECK(cudaMalloc(reinterpret_cast<void**>(&devAdjacencyMatrixDst), totalBytes));
-		CUDA_ERR_CHECK(cudaMemcpy(devAdjacencyMatrix1, graph.adjacencyMatrix_.data(), totalBytes, cudaMemcpyHostToDevice));
-		CUDA_ERR_CHECK(cudaMemcpy(devAdjacencyMatrix2, adjacencyMatrix_.data(), totalBytes, cudaMemcpyHostToDevice));
-
-		cudaEvent_t start = nullptr;
-		cudaEvent_t stop = nullptr;
-		CUDA_ERR_CHECK(cudaEventCreate(&start));
-		CUDA_ERR_CHECK(cudaEventCreate(&stop));
-		CUDA_ERR_CHECK(cudaEventRecord(start, 0));
-
-		const int blocks = computeBlocksPerGrid(totalElements);
-		d_sumVectorElements<<<blocks, threadsPerBlock>>>(devAdjacencyMatrix1, devAdjacencyMatrix2, devAdjacencyMatrixDst, totalElements);
-		CUDA_ERR_CHECK(cudaGetLastError());
-
-		CUDA_ERR_CHECK(cudaEventRecord(stop, 0));
-		CUDA_ERR_CHECK(cudaEventSynchronize(stop));
-		float elapsedTime = 0.0f;
-		CUDA_ERR_CHECK(cudaEventElapsedTime(&elapsedTime, start, stop));
-		CUDA_ERR_CHECK(cudaEventDestroy(start));
-		CUDA_ERR_CHECK(cudaEventDestroy(stop));
-
-		std::cout << "\n---> Duration in Graph addition: " << elapsedTime << " ms. <---\n\n";
-
-		std::vector<double> result(static_cast<std::size_t>(totalElements));
-		CUDA_ERR_CHECK(cudaMemcpy(result.data(), devAdjacencyMatrixDst, totalBytes, cudaMemcpyDeviceToHost));
-
-		CUDA_ERR_CHECK(cudaFree(devAdjacencyMatrix1));
-		CUDA_ERR_CHECK(cudaFree(devAdjacencyMatrix2));
-		CUDA_ERR_CHECK(cudaFree(devAdjacencyMatrixDst));
-
-		return Graph(result.data(), numberOfNodes_);
-	}
-
 	void Graph::generateGraph()
 	{
 		static std::atomic<unsigned long long> seedCounter{0};

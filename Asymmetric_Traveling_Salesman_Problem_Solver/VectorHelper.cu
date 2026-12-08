@@ -27,28 +27,6 @@ namespace atspSolver
 		}
 	}
 
-	__global__ void d_copyVectorElements(double* dst, const double* src, int size)
-	{
-		int tid = threadIdx.x + blockIdx.x * blockDim.x;
-
-		while (tid < size)
-		{
-			dst[tid] = src[tid];
-			tid += blockDim.x * gridDim.x;
-		}
-	}
-
-	__global__ void d_sumVectorElements(const double* v1, const double* v2, double* dst, int size)
-	{
-		int tid = threadIdx.x + blockIdx.x * blockDim.x;
-
-		while (tid < size)
-		{
-			dst[tid] = v1[tid] + v2[tid];
-			tid += blockDim.x * gridDim.x;
-		}
-	}
-
 	// Host helpers
 	void displayMatrix(const double* matrix, int numberOfRows, int numberOfCols)
 	{
