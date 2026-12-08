@@ -1,138 +1,140 @@
 #include "Graph.cuh"
 #include "CudaHelper.cuh"
 #include "VectorHelper.cuh"
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <iostream>
+#include <stdexcept>
 
 namespace atspSolver
 {
-	Graph::Graph(int numberOfNodes) : numberOfNodes_(numberOfNodes), adjacencyMatrix_(new double[numberOfNodes*numberOfNodes])
+	Graph::Graph(int numberOfNodes)
+		: numberOfNodes_(numberOfNodes),
+		  adjacencyMatrix_(numberOfNodes > 0 ? static_cast<std::size_t>(numberOfNodes) * numberOfNodes : 0)
 	{
-		Graph::generateGraph();
+		if (numberOfNodes <= 0)
+		{
+			throw std::invalid_argument("Number of nodes must be positive.");
+		}
+		generateGraph();
 	}
 
-	Graph::Graph(const double *adjacencyMatrix, int numberOfNodes) : numberOfNodes_(numberOfNodes), adjacencyMatrix_(new double[numberOfNodes*numberOfNodes])
+	Graph::Graph(const double* adjacencyMatrix, int numberOfNodes)
+		: numberOfNodes_(numberOfNodes)
 	{
-		memcpy(this->adjacencyMatrix_, adjacencyMatrix, sizeof(double) * numberOfNodes * numberOfNodes);
-	}
-
-	Graph::~Graph()
-	{
-		delete[] adjacencyMatrix_;
-	}
-
-	void Graph::copyElementsFromGraph(const Graph& graph)
-	{
-		double *devAdjacencyMatrixSrc, *devAdjacencyMatrixDst;
-		unsigned int totalBytes = sizeof(double) * numberOfNodes_ * numberOfNodes_;
-
-		CUDA_ERR_CHECK(cudaMalloc((void**)&devAdjacencyMatrixSrc, totalBytes));
-		CUDA_ERR_CHECK(cudaMalloc((void**)&devAdjacencyMatrixDst, totalBytes));
-		CUDA_ERR_CHECK(cudaMemcpy((void *)devAdjacencyMatrixSrc, (const void *)graph.adjacencyMatrix_, totalBytes, cudaMemcpyHostToDevice));
-		d_copyVectorElements << <blocksPerGrid, threadsPerBlock >> > (devAdjacencyMatrixDst, devAdjacencyMatrixSrc, numberOfNodes_ * numberOfNodes_);
-		CUDA_ERR_CHECK(cudaMemcpy(adjacencyMatrix_, devAdjacencyMatrixDst, totalBytes, cudaMemcpyDeviceToHost));
-
-		CUDA_ERR_CHECK(cudaFree(devAdjacencyMatrixSrc));
-		CUDA_ERR_CHECK(cudaFree(devAdjacencyMatrixDst));
-	}
-
-	Graph::Graph(const Graph& graph)
-	{
-		adjacencyMatrix_ = new double[graph.numberOfNodes_ * graph.numberOfNodes_];
-		numberOfNodes_ = graph.numberOfNodes_;
-
-		copyElementsFromGraph(graph);
-	}
-
-	Graph& Graph::operator=(const Graph& graph)
-	{
-		double *origAdjacencyMatrix = adjacencyMatrix_;
-		adjacencyMatrix_ = new double[graph.numberOfNodes_ * graph.numberOfNodes_];
-		numberOfNodes_ = graph.numberOfNodes_;
-
-		copyElementsFromGraph(graph);
-
-		delete[] origAdjacencyMatrix;
-
-		return *this;
+		if (numberOfNodes <= 0)
+		{
+			throw std::invalid_argument("Number of nodes must be positive.");
+		}
+		if (adjacencyMatrix == nullptr)
+		{
+			throw std::invalid_argument("Adjacency matrix pointer must not be null.");
+		}
+		const std::size_t totalElements = static_cast<std::size_t>(numberOfNodes) * numberOfNodes;
+		adjacencyMatrix_.assign(adjacencyMatrix, adjacencyMatrix + totalElements);
 	}
 
 	double Graph::operator()(int row, int col) const
 	{
-		int index = col + row * numberOfNodes_;
-		return this->adjacencyMatrix_[index];
+		if (row < 0 || row >= numberOfNodes_ || col < 0 || col >= numberOfNodes_)
+		{
+			throw std::out_of_range("Graph row or column index out of range.");
+		}
+		return adjacencyMatrix_[static_cast<std::size_t>(col) + static_cast<std::size_t>(row) * numberOfNodes_];
 	}
 
 	double Graph::operator[](int index) const
 	{
-		return this->adjacencyMatrix_[index];
+		if (index < 0 || static_cast<std::size_t>(index) >= adjacencyMatrix_.size())
+		{
+			throw std::out_of_range("Graph linear index out of range.");
+		}
+		return adjacencyMatrix_[static_cast<std::size_t>(index)];
 	}
 
 	Graph Graph::operator+(const Graph& graph) const
 	{
 		if (numberOfNodes_ != graph.numberOfNodes_)
 		{
-			throw;
+			throw std::invalid_argument("Cannot add graphs with different node counts.");
 		}
-		double *devAdjacencyMatrix1, *devAdjacencyMatrix2, *devAdjacencyMatrixDst;
-		unsigned int totalBytes = sizeof(double) * numberOfNodes_ * numberOfNodes_;
 
-		CUDA_ERR_CHECK(cudaMalloc((void**)&devAdjacencyMatrix1, totalBytes));
-		CUDA_ERR_CHECK(cudaMalloc((void**)&devAdjacencyMatrix2, totalBytes));
-		CUDA_ERR_CHECK(cudaMalloc((void**)&devAdjacencyMatrixDst, totalBytes));
-		CUDA_ERR_CHECK(cudaMemcpy((void *)devAdjacencyMatrix1, (const void *)graph.adjacencyMatrix_, totalBytes, cudaMemcpyHostToDevice));
-		CUDA_ERR_CHECK(cudaMemcpy((void *)devAdjacencyMatrix2, (const void *)adjacencyMatrix_, totalBytes, cudaMemcpyHostToDevice));
+		const int totalElements = numberOfNodes_ * numberOfNodes_;
+		const std::size_t totalBytes = sizeof(double) * static_cast<std::size_t>(totalElements);
 
-		cudaEvent_t start, stop;
-		cudaEventCreate(&start);
-		cudaEventCreate(&stop);
-		cudaEventRecord(start, 0);
-		
-		// gpu work
-		d_sumVectorElements << <blocksPerGrid, threadsPerBlock >> > (devAdjacencyMatrix1, devAdjacencyMatrix2, devAdjacencyMatrixDst, numberOfNodes_ * numberOfNodes_);
-		
-		cudaEventRecord(stop, 0);
-		cudaEventSynchronize(stop);
-		float elapsedTime;
-		cudaEventElapsedTime(&elapsedTime, start, stop);
-		
-		std::cout << std::endl;
-		std::cout << "---> Duration in Graph addition: " << elapsedTime << " ms." << " <---" << std::endl;
-		std::cout << std::endl;
+		double* devAdjacencyMatrix1 = nullptr;
+		double* devAdjacencyMatrix2 = nullptr;
+		double* devAdjacencyMatrixDst = nullptr;
 
-		double *result = new double[numberOfNodes_ * numberOfNodes_];
-		CUDA_ERR_CHECK(cudaMemcpy((void *)result, (const void *)devAdjacencyMatrixDst, totalBytes, cudaMemcpyDeviceToHost));
+		CUDA_ERR_CHECK(cudaMalloc(reinterpret_cast<void**>(&devAdjacencyMatrix1), totalBytes));
+		CUDA_ERR_CHECK(cudaMalloc(reinterpret_cast<void**>(&devAdjacencyMatrix2), totalBytes));
+		CUDA_ERR_CHECK(cudaMalloc(reinterpret_cast<void**>(&devAdjacencyMatrixDst), totalBytes));
+		CUDA_ERR_CHECK(cudaMemcpy(devAdjacencyMatrix1, graph.adjacencyMatrix_.data(), totalBytes, cudaMemcpyHostToDevice));
+		CUDA_ERR_CHECK(cudaMemcpy(devAdjacencyMatrix2, adjacencyMatrix_.data(), totalBytes, cudaMemcpyHostToDevice));
+
+		cudaEvent_t start = nullptr;
+		cudaEvent_t stop = nullptr;
+		CUDA_ERR_CHECK(cudaEventCreate(&start));
+		CUDA_ERR_CHECK(cudaEventCreate(&stop));
+		CUDA_ERR_CHECK(cudaEventRecord(start, 0));
+
+		const int blocks = computeBlocksPerGrid(totalElements);
+		d_sumVectorElements<<<blocks, threadsPerBlock>>>(devAdjacencyMatrix1, devAdjacencyMatrix2, devAdjacencyMatrixDst, totalElements);
+		CUDA_ERR_CHECK(cudaGetLastError());
+
+		CUDA_ERR_CHECK(cudaEventRecord(stop, 0));
+		CUDA_ERR_CHECK(cudaEventSynchronize(stop));
+		float elapsedTime = 0.0f;
+		CUDA_ERR_CHECK(cudaEventElapsedTime(&elapsedTime, start, stop));
+		CUDA_ERR_CHECK(cudaEventDestroy(start));
+		CUDA_ERR_CHECK(cudaEventDestroy(stop));
+
+		std::cout << "\n---> Duration in Graph addition: " << elapsedTime << " ms. <---\n\n";
+
+		std::vector<double> result(static_cast<std::size_t>(totalElements));
+		CUDA_ERR_CHECK(cudaMemcpy(result.data(), devAdjacencyMatrixDst, totalBytes, cudaMemcpyDeviceToHost));
 
 		CUDA_ERR_CHECK(cudaFree(devAdjacencyMatrix1));
 		CUDA_ERR_CHECK(cudaFree(devAdjacencyMatrix2));
 		CUDA_ERR_CHECK(cudaFree(devAdjacencyMatrixDst));
 
-		return Graph((const double *)result, numberOfNodes_);
+		return Graph(result.data(), numberOfNodes_);
 	}
 
 	void Graph::generateGraph()
 	{
-		double *devAdjacencyMatrix;
-		unsigned int totalBytes = sizeof(double) * numberOfNodes_ * numberOfNodes_;
+		static std::atomic<unsigned long long> seedCounter{0};
 
-		CUDA_ERR_CHECK(cudaMalloc((void**)&devAdjacencyMatrix, totalBytes));
-		cudaEvent_t start, stop;
-		cudaEventCreate(&start);
-		cudaEventCreate(&stop);
-		cudaEventRecord(start, 0);
+		const int totalElements = numberOfNodes_ * numberOfNodes_;
+		const std::size_t totalBytes = sizeof(double) * static_cast<std::size_t>(totalElements);
 
-		// gpu work
-		d_fillVectorRandomly << <blocksPerGrid, threadsPerBlock >> > (devAdjacencyMatrix, numberOfNodes_ * numberOfNodes_);
+		double* devAdjacencyMatrix = nullptr;
+		CUDA_ERR_CHECK(cudaMalloc(reinterpret_cast<void**>(&devAdjacencyMatrix), totalBytes));
 
-		cudaEventRecord(stop, 0);
-		cudaEventSynchronize(stop);
-		float elapsedTime;
-		cudaEventElapsedTime(&elapsedTime, start, stop);
+		cudaEvent_t start = nullptr;
+		cudaEvent_t stop = nullptr;
+		CUDA_ERR_CHECK(cudaEventCreate(&start));
+		CUDA_ERR_CHECK(cudaEventCreate(&stop));
+		CUDA_ERR_CHECK(cudaEventRecord(start, 0));
 
-		std::cout << std::endl;
-		std::cout << "---> Duration in Graph generation with random numbers: " << elapsedTime << " ms." << " <---" << std::endl;
+		const unsigned long long seed =
+			static_cast<unsigned long long>(std::chrono::high_resolution_clock::now().time_since_epoch().count()) ^
+			(++seedCounter * 0x9e3779b97f4a7c15ULL);
+		const int blocks = computeBlocksPerGrid(totalElements);
+		d_fillVectorRandomly<<<blocks, threadsPerBlock>>>(devAdjacencyMatrix, numberOfNodes_, seed);
+		CUDA_ERR_CHECK(cudaGetLastError());
 
-		CUDA_ERR_CHECK(cudaMemcpy(adjacencyMatrix_, devAdjacencyMatrix, totalBytes, cudaMemcpyDeviceToHost));
-		//displayMatrix((const double *)adjacencyMatrix, numberOfNodes, numberOfNodes);
+		CUDA_ERR_CHECK(cudaEventRecord(stop, 0));
+		CUDA_ERR_CHECK(cudaEventSynchronize(stop));
+		float elapsedTime = 0.0f;
+		CUDA_ERR_CHECK(cudaEventElapsedTime(&elapsedTime, start, stop));
+		CUDA_ERR_CHECK(cudaEventDestroy(start));
+		CUDA_ERR_CHECK(cudaEventDestroy(stop));
 
+		std::cout << "\n---> Duration in Graph generation with random numbers: " << elapsedTime << " ms. <---\n";
+
+		CUDA_ERR_CHECK(cudaMemcpy(adjacencyMatrix_.data(), devAdjacencyMatrix, totalBytes, cudaMemcpyDeviceToHost));
 		CUDA_ERR_CHECK(cudaFree(devAdjacencyMatrix));
 	}
 
@@ -143,6 +145,6 @@ namespace atspSolver
 
 	void Graph::display() const
 	{
-		displayMatrix((const double *)adjacencyMatrix_, numberOfNodes_, numberOfNodes_);
+		displayMatrix(adjacencyMatrix_.data(), numberOfNodes_, numberOfNodes_);
 	}
 }

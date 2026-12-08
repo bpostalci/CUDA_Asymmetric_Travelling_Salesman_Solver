@@ -1,86 +1,90 @@
-#include <iostream>
-#include <vector>
-#include "cuda_runtime.h"
-#include "device_launch_parameters.h"
-#include "Graph.cuh"
 #include "Solver.cuh"
-
-using namespace std;
+#include <iostream>
+#include <limits>
+#include <sstream>
+#include <utility>
 
 namespace atspSolver
 {
-	void fullCycle::display()
+	namespace
 	{
-		std::stringstream stream;
-		int pathSize = path.size();
+		void searchPermutations(std::vector<int>& nodes, int l, int r, const Graph& graph, fullCycle& bestCycle, bool& hasBest)
+		{
+			if (l == r)
+			{
+				nodes.push_back(nodes[0]);
+				const double cost = calculateCost(nodes, graph);
+				if (!hasBest || cost < bestCycle.totalCost)
+				{
+					bestCycle.path = nodes;
+					bestCycle.totalCost = cost;
+					hasBest = true;
+				}
+				nodes.pop_back();
+				return;
+			}
 
-		for (int i = 0; i < pathSize; i++)
+			for (int i = l; i <= r; ++i)
+			{
+				std::swap(nodes[l], nodes[i]);
+				searchPermutations(nodes, l + 1, r, graph, bestCycle, hasBest);
+				std::swap(nodes[l], nodes[i]);
+			}
+		}
+	}
+
+	void fullCycle::display() const
+	{
+		std::ostringstream stream;
+		const std::size_t pathSize = path.size();
+
+		for (std::size_t i = 0; i < pathSize; ++i)
 		{
 			stream << path[i];
-			if (i != pathSize - 1) stream << " -> ";
+			if (i + 1 < pathSize)
+			{
+				stream << " -> ";
+			}
 		}
 		stream << "  |  cost: " << totalCost;
 		std::cout << stream.str() << std::endl;
 	}
 
-	double calculateCost(const std::vector<int> &v, const Graph &graph)
+	double calculateCost(const std::vector<int>& v, const Graph& graph)
 	{
-		double result = 0;
-		int vectorSize = v.size();
-		int numberOfNodes = graph.getNumberOfNodes();
-
-		for (int i = 0; (i + 1) < vectorSize; i++)
+		double result = 0.0;
+		for (std::size_t i = 0; i + 1 < v.size(); ++i)
 		{
-			// v[i] = row, v[i + 1] = column
-			int graphIndex = v[i + 1] + v[i] * numberOfNodes;
-			result += graph[graphIndex];
+			result += graph(v[i], v[i + 1]);
 		}
-
 		return result;
 	}
 
-	std::vector<fullCycle> fullCycles;
-	void permute(vector<int> a, int l, int r, const Graph& graph)
+	fullCycle findOptimalPath(const Graph& graph)
 	{
-		if (l == r) {
-			a.push_back(a[0]);
-			double cost = calculateCost(a, graph);
-			fullCycles.push_back(fullCycle(a, cost));
-		}
-		else
+		const int numberOfNodes = graph.getNumberOfNodes();
+		if (numberOfNodes <= 0)
 		{
-			for (int i = l; i <= r; i++)
-			{
-				swap(a[l], a[i]);
-
-				// Recursion 
-				permute(a, l + 1, r, graph);
-
-				// Backtrack  
-				swap(a[l], a[i]);
-			}
+			return fullCycle();
 		}
-	}
-
-	fullCycle findOptimalPath(const Graph &graph)
-	{
-		std::vector<int> v;
-		for (int i = 0; i < graph.getNumberOfNodes(); i++)
+		if (numberOfNodes == 1)
 		{
-			v.push_back(i);
+			return fullCycle({0, 0}, graph(0, 0));
 		}
 
-		permute(v, 0, v.size() - 1, graph);
-
-		fullCycle result = fullCycles[0];
-		for (int i = 0; i < fullCycles.size(); i++)
+		std::vector<int> nodes;
+		nodes.reserve(static_cast<std::size_t>(numberOfNodes) + 1);
+		for (int i = 0; i < numberOfNodes; ++i)
 		{
-			if (fullCycles[i].totalCost < result.totalCost)
-			{
-				result = fullCycles[i];
-			}
+			nodes.push_back(i);
 		}
 
-		return result;
+		fullCycle bestCycle;
+		bestCycle.totalCost = std::numeric_limits<double>::infinity();
+		bool hasBest = false;
+
+		// Fixing node 0 as the start eliminates redundant cyclic rotations: (n - 1)! tours instead of n!.
+		searchPermutations(nodes, 1, numberOfNodes - 1, graph, bestCycle, hasBest);
+		return bestCycle;
 	}
 }

@@ -1,21 +1,20 @@
-#include <vector>
+#pragma once
+
 #include "Graph.cuh"
-#include <memory>
-#include <sstream>
+#include <utility>
+#include <vector>
 
 namespace atspSolver
 {
 	struct fullCycle
 	{
-	public:
-		fullCycle() : totalCost(0) {}
-		fullCycle(std::vector<int> path, double totalCost) : totalCost(totalCost), path(path) {}
+		fullCycle() : totalCost(0.0) {}
+		fullCycle(std::vector<int> path, double totalCost) : path(std::move(path)), totalCost(totalCost) {}
 		std::vector<int> path;
 		double totalCost;
-		void display();
+		void display() const;
 	};
 
-	double calculateCost(const std::vector<int> &v, const Graph &graph);
-	void permute(std::vector<int> a, int l, int r, const Graph& graph);
-	fullCycle findOptimalPath(const Graph &graph);
+	double calculateCost(const std::vector<int>& v, const Graph& graph);
+	fullCycle findOptimalPath(const Graph& graph);
 }
