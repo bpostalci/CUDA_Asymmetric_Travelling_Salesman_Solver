@@ -16,5 +16,10 @@ namespace atspSolver
 	};
 
 	double calculateCost(const std::vector<int>& v, const Graph& graph);
+
+	// Exact GPU ATSP solver using CUDA parallel Held-Karp dynamic programming (supports up to 23 nodes).
 	fullCycle findOptimalPath(const Graph& graph);
+
+	// Exact CPU reference solver using backtracking over (n - 1)! tours.
+	fullCycle findOptimalPathCpu(const Graph& graph);
 }

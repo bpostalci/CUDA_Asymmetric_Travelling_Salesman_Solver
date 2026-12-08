@@ -20,6 +20,7 @@ namespace atspSolver
 		double operator[](int index) const;
 		Graph operator+(const Graph& graph) const;
 		int getNumberOfNodes() const;
+		const double* data() const;
 		void display() const;
 
 	private:

@@ -143,6 +143,11 @@ namespace atspSolver
 		return numberOfNodes_;
 	}
 
+	const double* Graph::data() const
+	{
+		return adjacencyMatrix_.data();
+	}
+
 	void Graph::display() const
 	{
 		displayMatrix(adjacencyMatrix_.data(), numberOfNodes_, numberOfNodes_);
